@@ -1,20 +1,38 @@
-include:
-  - project: 'renovate-bot/renovate-runner'
-    file: '/templates/renovate-config-validator.gitlab-ci.yml'
-    ref: v25.0.0
-  - project: 'renovate-bot/renovate-runner'
-    file: '/templates/renovate.gitlab-ci.yml'
-    ref: v25.0.0
+image: node:26-slim
 
 stages:
   - test
-  - renovate
+  - generate
 
-variables:
-  RENOVATE_EXTRA_FLAGS: "--autodiscover=true --autodiscover-filter=glitchtip/error-factories/js-angular-error-factory"
-  CI_RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:full
-
-renovate:
-  stage: renovate
+workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+cache:
+  key:
+    files:
+      - package-lock.json
+  paths:
+    - .npm/
+
+before_script:
+  - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+
+build:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    - npx ng build
+    - npx ng test --watch=false
+
+# Sends a sample error to $SENTRY_DSN and fails unless the server answers 2xx
+# or 429 (rate limited, which still proves the DSN and transport work).
+generate_errors:
+  stage: generate
+  needs: []
+  script:
+    - npm run send-check
